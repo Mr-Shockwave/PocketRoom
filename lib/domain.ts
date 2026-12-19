@@ -15,7 +15,10 @@ export const kindNames = {
   other: "Other",
 };
 const str = z.string().trim().min(1).max(80);
-const measure = z.number().positive().max(2000).nullable();
+export function validMeasure(v: number | null): v is number {
+  return v !== null && v >= 0.1 && v <= 2000 && Number.isInteger(v * 10);
+}
+const measure = z.number().refine(validMeasure).nullable();
 const size = z.object({ widthCm: measure, depthCm: measure });
 export const itemSchema = size.extend({
   id: str,
@@ -50,6 +53,23 @@ export type Slot = z.infer<typeof slotSchema>;
 export type Size = z.infer<typeof size>;
 export type Plan = z.infer<typeof planSchema>;
 export type Saved = Plan & { id: string; name: string; created: number };
+
+// Older versions could save off-step measurements via browser Back. Treat
+// those axes as unknown for review without rewriting the stored snapshot.
+export function savedForReview(saved: Saved): Saved {
+  function checked<T extends Size>(size: T): T {
+    const widthCm = validMeasure(size.widthCm) ? size.widthCm : null;
+    const depthCm = validMeasure(size.depthCm) ? size.depthCm : null;
+    return widthCm === size.widthCm && depthCm === size.depthCm
+      ? size
+      : { ...size, widthCm, depthCm };
+  }
+  return {
+    ...saved,
+    items: saved.items.map(checked),
+    inputs: { ...saved.inputs, deskSpace: checked(saved.inputs.deskSpace) },
+  };
+}
 export type Workspace = {
   rooms: Room[];
   items: Item[];
@@ -120,6 +140,21 @@ export type Result = {
   overWidthCm?: number;
   overDepthCm?: number;
 };
+// Compare in millimeters so the fit check and the displayed clearances agree.
+export function differenceCm(a: number, b: number) {
+  return (Math.round(a * 10) - Math.round(b * 10)) / 10;
+}
+export function overrunText({
+  overWidthCm,
+  overDepthCm,
+}: Pick<Result, "overWidthCm" | "overDepthCm">) {
+  return [
+    overWidthCm && overWidthCm + " cm too wide",
+    overDepthCm && overDepthCm + " cm too deep",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+}
 export function evaluateSetup(raw: Plan) {
   const { slots, items, inputs, room } = planSchema.parse(raw);
   if (
@@ -156,24 +191,22 @@ export function evaluateSetup(raw: Plan) {
       );
     if (need !== "surface") return make("own", "SELECTED", item.label);
     const delta = (a: number | null, b: number | null) =>
-      a === null || b === null
-        ? null
-        : (Math.round(a * 10) - Math.round(b * 10)) / 10;
+      a === null || b === null ? null : differenceCm(a, b);
     const w = delta(item.widthCm, inputs.deskSpace.widthCm),
       d = delta(item.depthCm, inputs.deskSpace.depthCm);
-    const errors = [
-      w && w > 0 ? w + " cm too wide" : "",
-      d && d > 0 ? d + " cm too deep" : "",
-    ].filter(Boolean);
-    if (errors.length)
+    const overrun = {
+      ...(w && w > 0 ? { overWidthCm: w } : {}),
+      ...(d && d > 0 ? { overDepthCm: d } : {}),
+    };
+    const errors = overrunText(overrun);
+    if (errors)
       return {
         ...make(
           pinned ? "conflict" : "missing",
           pinned ? "PIN_TOO_LARGE" : "TOO_LARGE",
-          "Desk is " + errors.join(" and ") + ".",
+          "Desk is " + errors + ".",
         ),
-        ...(w && w > 0 ? { overWidthCm: w } : {}),
-        ...(d && d > 0 ? { overDepthCm: d } : {}),
+        ...overrun,
       };
     if (w === null || d === null)
       return make(

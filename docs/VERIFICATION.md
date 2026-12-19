@@ -7,11 +7,12 @@ The Windows verification used Node 24.24.0, npm 10.9.4 and Playwright's headless
 | Check | Outcome |
 | --- | --- |
 | TypeScript and ESLint | Passed, including the browser tests and scan helper |
-| Vitest | 26 passed. Includes 14 transfer fixtures, malformed data, rectangle normalization, SDK request shape, provider errors, invalid uploads and origin checks |
+| Vitest | 37 passed. Includes 14 transfer fixtures, item identity, partial measurements, desk decisions, snapshot comparisons, malformed data, rectangle normalization, SDK request shape, provider errors, invalid uploads and origin checks |
 | Production build | Next.js build completed. Neither the key nor its variable name appeared in the development or production client assets |
-| Browser workflows | All eight passed on the production build |
+| Browser workflows | All 17 passed on the production build |
+| Person B's six regressions | All six also passed separately at 360 × 760 with mobile touch emulation and 1280 × 850 on desktop Chromium |
 | No-key scan | Local endpoint returned 503 with the documented recovery message. Manual entry remained available |
-| Screenshots | Captured [seven views](actual) of the application using example data |
+| Screenshots | The [seven example views](actual) show the original MVP before the measurement and comparison updates |
 
 The suite checks these paths.
 
@@ -23,8 +24,24 @@ The suite checks these paths.
 6. Move an example item, restore the example and retain the moved item and a manually created record.
 7. Use a mocked scan, correct an item, exclude an incorrect suggestion, enter the next room, fix a size conflict, save and reopen the plan. Change the source measurement and verify the old plan keeps its original result. Check stored records for image data, scan markers and the excluded item.
 8. Choose one of two identically named chairs during a rescan. Edit its width and location, confirm and reload. Verify the other chair and the original depth are unchanged. Pin the updated chair, then resolve the conflict with Beppu's supplied chair.
+9. Enter width only during scan review at 360 px, reload, search by location and test missing measurements. Fill in depth in a copy and check the original still has blank depth. Save a depth-only original and reload.
+10. Check a depth-only obstruction, cancel an edit, apply an exact-width change and undo it. Verify the depth comparison is shown first when depth blocks the desk.
+11. Save Built-in and Wide room, change the source desk to 135 cm and reload at 360 px. Compare the two 120 cm snapshots, reopen Wide room and make a new copy using the updated source.
+
+### Person B's regression checks
+
+Each of these six cases failed on the earlier build and passed after the fixes. The tests are in [decisions.spec.ts](../e2e/decisions.spec.ts) and [workflow.spec.ts](../e2e/workflow.spec.ts).
+
+1. Preview a 119.9 cm opening, edit it to 119.99 and use browser Back. The desk remains 0.1 cm too wide. Save and reopen to verify 119.9. Older snapshots with invalid dimensions display those axes as unknown without changing stored originals.
+2. Set the opening width to 125 cm and desk depth to 61 cm, then mark the desk provided in the same dialog. Apply, save, reload and turn off the provided desk. The plan keeps both edits. The source stays 120 × 60 cm.
+3. Type `1e` into desk width. Switching desks, hiding the measurements with Provided and applying the edit must wait for correction. A deliberate blank still means unknown.
+4. Match Green chair and rename it to Blue chair when a Blue chair exists. Confirmation waits for a new choice. Choosing Update leaves one of each chair. Editing just a width or location keeps a valid match.
+5. Use two Green chairs at By window. Selecting either shows its short ID in the wrapping review row. After confirmation and reload, only the chosen chair changes.
+6. Replace a chair with a new one bearing the same name and location between saves. Comparison puts the changed chair first and displays distinct IDs from the saved versions.
 
 ## Live recognition
+
+The following result is from the original MVP. The measurement and comparison checks used mocked recognition and did not require another paid scan.
 
 One authorized scan of [the bundled study image](../public/study.png) ran through the local browser UI and `/api/scan` using `gpt-4.1-mini`. The request returned HTTP 200 in 4.6 seconds with a wooden desk, a green chair and an orange desk lamp. All three had markers.
 
@@ -33,7 +50,7 @@ In an isolated browser session, the reviewer entered the example desk size of 12
 ## What remains unverified
 
 - **Recognition quality.** One example cannot establish accuracy or typical latency for real rooms. Cost and marker precision were not measured.
-- **Physical devices.** The suite exercised 360 px, 390 px and desktop Chromium layouts. Real camera hardware, Safari, native photo formats, touch keyboards and additional browsers require device testing. A JPEG, PNG or WebP can be selected manually.
+- **Physical devices.** The original preview opened in Android Chrome. The updated layout was checked at 360 px, 390 px and desktop width in Chromium. Physical testing of the updated controls, touch keyboard, camera, native photo formats and other browsers is still outstanding. A JPEG, PNG or WebP can be selected manually.
 - **Product outcomes.** No user study, savings measurement, local offer or actual furniture move took place. The schematic checks a rectangular desk footprint and uses user-reported availability for seats and lights.
 - **Deployment.** The API handler uses an in-process request limit. Use authenticated access and durable quotas before opening a paid endpoint to the public. Storage is specific to this browser and origin. Use one editing tab at a time.
 

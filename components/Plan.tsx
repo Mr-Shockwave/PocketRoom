@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Plan,
   Item,
@@ -11,6 +11,7 @@ import {
   Slot,
   Result,
   evaluateSetup,
+  validMeasure,
   statusText,
   uid,
   Saved,
@@ -29,7 +30,9 @@ import {
   Info,
   Plus,
 } from "lucide-react";
-import { Modal, Dimensions, Toggle, Thumb } from "./Common";
+import { locationText, sizeText } from "@/lib/item-details";
+import { deskGuidance } from "@/lib/plan-details";
+import { Modal, Dimensions, Toggle, Thumb, deskHint } from "./Common";
 
 export function Scene({
   items,
@@ -100,42 +103,55 @@ function SlotItem({
   value,
   items,
   change,
+  showSize = false,
 }: {
   value: Slot;
   items: Item[];
   change: (s: Slot) => void;
+  showSize?: boolean;
 }) {
   const options = items.filter((i) => i.kind === kindOf[value.need]);
+  const selected = options.find((i) => i.id === value.itemId);
+  const size = selected && sizeText(selected);
   return (
-    <div className="slotSelect">
-      <label>
-        From my room
-        <select
-          value={value.itemId ?? ""}
-          onChange={(e) =>
-            change({ ...value, itemId: e.target.value || null, pinned: false })
-          }
+    <div>
+      <div className="slotSelect">
+        <label>
+          From my room
+          <select
+            value={value.itemId ?? ""}
+            onChange={(e) =>
+              change({
+                ...value,
+                itemId: e.target.value || null,
+                pinned: false,
+              })
+            }
+          >
+            <option value="">No item selected</option>
+            {options.map((i) => (
+              <option value={i.id} key={i.id}>
+                {i.label}
+                {options.length > 1
+                  ? " · " + (locationText(i, options) || i.id.slice(-4))
+                  : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="icon"
+          title="Must bring this item"
+          aria-label={"Must bring " + titles[value.need]}
+          disabled={!value.itemId}
+          aria-pressed={value.pinned}
+          onClick={() => change({ ...value, pinned: !value.pinned })}
         >
-          <option value="">No item selected</option>
-          {options.map((i) => (
-            <option value={i.id} key={i.id}>
-              {i.label}
-              {options.length > 1 ? " · " + (i.location || i.id.slice(-4)) : ""}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        type="button"
-        className="icon"
-        title="Must bring this item"
-        aria-label={"Must bring " + titles[value.need]}
-        disabled={!value.itemId}
-        aria-pressed={value.pinned}
-        onClick={() => change({ ...value, pinned: !value.pinned })}
-      >
-        <Pin size={19} fill={value.pinned ? "currentColor" : "none"} />
-      </button>
+          <Pin size={19} fill={value.pinned ? "currentColor" : "none"} />
+        </button>
+      </div>
+      {showSize && size && <small className="selectionSize">{size}</small>}
     </div>
   );
 }
@@ -162,6 +178,7 @@ function Space({ p, change }: { p: Plan; change: (v: Plan) => void }) {
     <>
       <Dimensions
         prefix="Available"
+        hint="Measure the narrowest clear width and depth around fixed furniture. Leave unknowns blank."
         value={p.inputs.deskSpace}
         onChange={(s) =>
           change({
@@ -173,9 +190,6 @@ function Space({ p, change }: { p: Plan; change: (v: Plan) => void }) {
           })
         }
       />
-      <small>
-        Measure the clear rectangle for a desk. Leave unknown dimensions blank.
-      </small>
     </>
   );
 }
@@ -190,20 +204,20 @@ function Route({ p }: { p: Plan }) {
   );
 }
 export function CopyForm({
-  p,
-  change,
+  initial,
   submit,
   back,
   rooms,
   items,
 }: {
-  p: Plan;
-  change: (v: Plan) => void;
-  submit: () => void;
+  initial: Plan;
+  submit: (v: Plan) => void;
   back: () => void;
   rooms: Room[];
   items: Item[];
 }) {
+  // Only a submitted setup can replace the preview when navigating Back.
+  const [p, change] = useState(initial);
   const [custom, setCustom] = useState(false);
   return (
     <>
@@ -221,7 +235,7 @@ export function CopyForm({
           className="stack panel"
           onSubmit={(e) => {
             e.preventDefault();
-            submit();
+            submit(p);
           }}
         >
           <h2>Your new space</h2>
@@ -342,6 +356,7 @@ export function CopyForm({
                         <SlotItem
                           value={slot}
                           items={p.items}
+                          showSize
                           change={(s) => change(replaceSlot(p, s))}
                         />
                       )}
@@ -375,20 +390,37 @@ export function CopyForm({
     </>
   );
 }
-function Bars({ a, b }: { a: number | null; b: number | null }) {
-  if (!a || !b || a < 0 || b < 0) return null;
+function Bars({ desk, space }: { desk: Size; space: Size }) {
+  const axes = [
+    { name: "Width", item: desk.widthCm, opening: space.widthCm },
+    { name: "Depth", item: desk.depthCm, opening: space.depthCm },
+  ];
+  // Show the obstructed axis first. Ignore incomplete or invalid form edits.
+  const pairs = axes
+    .flatMap(({ name, item, opening }) =>
+      validMeasure(item) && validMeasure(opening)
+        ? [{ name, item, opening }]
+        : [],
+    )
+    .sort((a, b) => Number(b.item > b.opening) - Number(a.item > a.opening));
+  if (!pairs.length) return null;
   return (
-    <div className="bars">
-      {[a, b].map((v, i) => (
-        <div key={i}>
-          {i ? "Opening" : "Desk"}
-          <span
-            style={{
-              width: Math.min((v / Math.max(a, b)) * 53, 53) + "%",
-              background: !i && a > b ? "#c8562f" : "",
-            }}
-          />
-          {v} cm
+    <div className="measurements">
+      {pairs.map(({ name, item, opening }) => (
+        <div key={name} className="bars">
+          <b>{name}</b>
+          {[item, opening].map((value, i) => (
+            <div key={i}>
+              {i ? "Opening" : "Desk"}
+              <span
+                style={{
+                  width: (value / Math.max(item, opening)) * 100 + "%",
+                  background: !i && item > opening ? "#c8562f" : "",
+                }}
+              />
+              {value} cm
+            </div>
+          ))}
         </div>
       ))}
     </div>
@@ -406,9 +438,16 @@ function EditNeed({
   close: () => void;
 }) {
   const [edit, set] = useState(p);
+  const form = useRef<HTMLFormElement>(null);
   const slot = edit.slots.find((s) => s.need === n)!;
   const item = edit.items.find((i) => i.id === slot.itemId);
   const provided = edit.inputs.provided.includes(n);
+  // Validate before hiding inputs. Number fields expose both an intentional
+  // blank and an unfinished number ("1e") as "", but only the latter fails
+  // native validity.badInput. Keep the user on the field to correct it.
+  function switchFields(next: Plan) {
+    if (form.current?.reportValidity()) set(next);
+  }
   const setSize = (s: Size) =>
     set({
       ...edit,
@@ -417,31 +456,23 @@ function EditNeed({
   return (
     <Modal close={close} title={titles[n]}>
       <form
+        ref={form}
         className="stack"
         onSubmit={(e) => {
           e.preventDefault();
-          // Hidden numeric fields must not carry invalid intermediate edits into a plan.
-          change(
-            provided && n === "surface"
-              ? {
-                  ...edit,
-                  items: p.items,
-                  inputs: { ...edit.inputs, deskSpace: p.inputs.deskSpace },
-                }
-              : edit,
-          );
+          change(edit);
           close();
         }}
       >
         <Toggle
           checked={provided}
           label={"Provided in " + edit.inputs.city}
-          change={() => set(flip(edit, n))}
+          change={() => switchFields(flip(edit, n))}
         />
         <SlotItem
           value={slot}
           items={edit.items}
-          change={(s) => set(replaceSlot(edit, s))}
+          change={(s) => switchFields(replaceSlot(edit, s))}
         />
         {item && (
           <Toggle
@@ -459,11 +490,11 @@ function EditNeed({
         )}
         {n === "surface" && !provided && (
           <>
-            {item && <Dimensions value={item} onChange={setSize} />}
-            <Space p={edit} change={set} />
             {item && (
-              <Bars a={item.widthCm} b={edit.inputs.deskSpace.widthCm} />
+              <Dimensions value={item} hint={deskHint} onChange={setSize} />
             )}
+            <Space p={edit} change={set} />
+            {item && <Bars desk={item} space={edit.inputs.deskSpace} />}
             <small>Edits apply only to this copy.</small>
           </>
         )}
@@ -492,6 +523,7 @@ export function Preview({
   another: () => void;
 }) {
   const { covered, results } = evaluateSetup(p);
+  const guidance = deskGuidance(p, results);
   const [focus, setFocus] = useState<Need>(),
     [old, setOld] = useState<Plan>(),
     [current, setCurrent] = useState(false),
@@ -553,6 +585,7 @@ export function Preview({
             <div className="meter">
               <div style={{ width: (covered / results.length) * 100 + "%" }} />
             </div>
+            {guidance && <small className="fitHint">{guidance}</small>}
           </div>
           {results.map((r) => (
             <button

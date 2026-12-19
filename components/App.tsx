@@ -26,6 +26,7 @@ import {
   Room,
   uid,
   planSchema,
+  savedForReview,
   Workspace,
   draft,
   example,
@@ -37,7 +38,10 @@ import {
   Saved,
 } from "@/lib/domain";
 import { readWorkspace, saveWorkspace } from "@/lib/storage";
+import { itemDetails } from "@/lib/item-details";
+import { deskOutcome } from "@/lib/plan-details";
 import { ItemFields, Modal, Thumb } from "./Common";
+import ComparePlans from "./ComparePlans";
 import Scan from "./Scan";
 import { CopyForm, Preview, Scene } from "./Plan";
 
@@ -87,7 +91,7 @@ export default function App() {
     isSample = room?.id === example.room.id;
   function restore(work: Workspace, url: string) {
     const saved = work.plans.find((p) => "/plans/" + p.id === url);
-    if (saved) setPlan(structuredClone(saved));
+    if (saved) setPlan(savedForReview(structuredClone(saved)));
     else if (url === "/copy" || url === "/preview") setPlan(startPlan(work));
     setPath(
       url === "/preview"
@@ -210,6 +214,7 @@ export default function App() {
     go("/plans/" + p.id);
   }
   const isReview = path === "/preview" || path.startsWith("/plans/");
+  const savedPlans = path === "/plans" ? db.plans.map(savedForReview) : [];
   const filtered = items.filter((i) =>
     [i.label, kindNames[i.kind], i.location, room?.name]
       .join(" ")
@@ -280,16 +285,14 @@ export default function App() {
           />
         ) : path === "/copy" && plan ? (
           <CopyForm
-            p={plan}
-            change={setPlan}
+            initial={plan}
             rooms={db.rooms}
             items={db.items}
             back={() => go("/room")}
-            submit={() => {
-              setPlan({
-                ...plan,
-                inputs: { ...plan.inputs, city: plan.inputs.city.trim() },
-              });
+            submit={(setup) => {
+              const parsed = planSchema.safeParse(setup);
+              if (!parsed.success) return;
+              setPlan(parsed.data);
               go("/preview");
             }}
           />
@@ -304,6 +307,7 @@ export default function App() {
               go("/copy");
             }}
             save={async (p) => {
+              if (!planSchema.safeParse(p).success) return;
               await persist({ plans: [p, ...db.plans] }, "Plan saved");
               go("/plans");
             }}
@@ -329,8 +333,9 @@ export default function App() {
               </div>
             ) : (
               <div className="plans">
-                {db.plans.map((p) => {
+                {savedPlans.map((p) => {
                   const { covered, results } = evaluateSetup(p);
+                  const outcome = deskOutcome(p, results);
                   return (
                     <article className="panel" key={p.id}>
                       <button className="cardLink" onClick={() => open(p)}>
@@ -338,13 +343,25 @@ export default function App() {
                         <h2>{p.name}</h2>
                         <p>
                           {p.room.city} → {p.inputs.city} · {covered} of{" "}
-                          {results.length} needs covered
+                          {results.length}{" "}
+                          {results.length === 1 ? "need" : "needs"} covered
                         </p>
+                        {outcome && (
+                          <small className="deskOutcome">{outcome}</small>
+                        )}
                       </button>
                       <div className="line">
                         <button className="plain" onClick={() => open(p)}>
                           Open plan <ArrowRight size={16} />
                         </button>
+                        {db.plans.length > 1 && (
+                          <button
+                            className="plain"
+                            onClick={() => show("compare-" + p.id)}
+                          >
+                            Compare
+                          </button>
+                        )}
                         <button
                           className="icon"
                           aria-label={"Delete " + p.name}
@@ -361,6 +378,13 @@ export default function App() {
                           <Trash2 size={17} />
                         </button>
                       </div>
+                      {modal === "compare-" + p.id && (
+                        <ComparePlans
+                          first={p}
+                          plans={savedPlans}
+                          close={() => show("")}
+                        />
+                      )}
                     </article>
                   );
                 })}
@@ -489,16 +513,7 @@ export default function App() {
                       <Thumb kind={i.kind} />
                       <span className="grow">
                         <b>{i.label}</b>
-                        <small>
-                          {[
-                            i.location,
-                            i.widthCm && i.depthCm
-                              ? i.widthCm + " × " + i.depthCm + " cm"
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || kindNames[i.kind]}
-                        </small>
+                        <small>{itemDetails(i, items)}</small>
                       </span>
                       <ChevronRight size={19} />
                     </button>

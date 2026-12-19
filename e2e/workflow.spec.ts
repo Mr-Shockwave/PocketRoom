@@ -109,6 +109,80 @@ test("scan review correcting a mocked response, duplicate handling and local rel
   await expect(page.getByText("Seat", { exact: true })).toHaveCount(3);
   expect(calls).toBe(2);
 });
+async function rescanChair(page: Page, secondName: string) {
+  await page.route("**/api/scan", (route) =>
+    route.fulfill({
+      json: { items: [{ kind: "chair", label: "Green chair" }] },
+    }),
+  );
+  await page.goto("/room");
+  await button(page, "Add item").click();
+  await page.getByLabel("Item name").fill(secondName);
+  await page.getByLabel("Category").selectOption("chair");
+  await page.getByLabel("Location", { exact: true }).fill("By window");
+  await button(page, "Save item").click();
+  await expect(page.getByText("Inventory updated")).toBeVisible();
+  await button(page, "Add photo").click();
+  await page.getByLabel("Image file").setInputFiles("public/study.png");
+  await button(page, "Scan photo").click();
+  return page.getByLabel("Same item?");
+}
+
+test("renaming a matched chair requires a fresh inventory choice", async ({
+  page,
+}) => {
+  const match = await rescanChair(page, "Blue chair");
+  await match.selectOption("c");
+  await page.getByRole("button", { name: /1\. Green chair/ }).click();
+  await page.getByLabel("Item name").fill("Blue chair");
+  await page.getByLabel("Item width").fill("49");
+  await button(page, "Done").click();
+  const confirm = button(page, "Confirm inventory (1)");
+  await expect(confirm).toBeDisabled();
+  await expect(match.locator("option:checked")).toHaveText("Choose an action");
+  await match.selectOption({ label: "Add separately" });
+  await expect(confirm).toBeEnabled();
+  await match.selectOption({ label: "Update Blue chair · By window" });
+  await confirm.click();
+  await expect(page.getByText("Inventory updated")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("Blue chair", { exact: true })).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: /Blue chair By window · Width 49 cm/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Green chair By window", exact: true }),
+  ).toBeVisible();
+});
+
+test("same-location chair matches show their selected ID outside the closed picker", async ({
+  page,
+}) => {
+  if ((page.viewportSize()?.width ?? 0) < 768)
+    await page.setViewportSize({ width: 360, height: 760 });
+  const match = await rescanChair(page, "Green chair");
+  const row = page.getByRole("button", { name: /1\. Green chair/ });
+  await match.selectOption("c");
+  await expect(row).toContainText("By window · #c");
+  await match.selectOption({ index: 2 });
+  const suffix = "#" + (await match.inputValue()).slice(-4);
+  await expect(row).toContainText("By window · " + suffix);
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await row.click();
+  await page.getByLabel("Item width").fill("47");
+  await button(page, "Done").click();
+  await expect(row).toContainText(suffix);
+  await button(page, "Confirm inventory (1)").click();
+  await expect(page.getByText("Inventory updated")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("By window · #c", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("By window · " + suffix + " · Width 47 cm · Depth unknown"),
+  ).toBeVisible();
+});
+
 test("editing a rescan updates only the chosen chair among similar items", async ({
   page,
 }) => {

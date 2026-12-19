@@ -10,9 +10,22 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Workspace, Room, Item, uid, blank, kindNames } from "@/lib/domain";
+import {
+  locationText,
+  matchSuffix,
+  sameItemName,
+  sizeText,
+} from "@/lib/item-details";
 import { Box, Detection, resize, overlap } from "@/lib/scan";
 import { ItemFields, Thumb, Modal } from "./Common";
-type Candidate = { item: Item; box?: Box; checked: boolean; merge?: string };
+// A previously chosen match that became invalid needs a fresh decision (null).
+// Initial suggestions still default to adding separately.
+type Candidate = {
+  item: Item;
+  box?: Box;
+  checked: boolean;
+  merge?: string | null;
+};
 export default function Scan({
   workspace,
   room,
@@ -124,40 +137,42 @@ export default function Scan({
   }
   function matches(i: Item) {
     return workspace.items.filter(
-      (x) =>
-        x.roomId === target.id &&
-        x.kind === i.kind &&
-        x.label.trim().toLowerCase() === i.label.trim().toLowerCase(),
+      (x) => x.roomId === target.id && sameItemName(x, i),
     );
+  }
+  function reviewedItem({ item, merge }: Candidate): Item {
+    const old = merge ? matches(item).find((i) => i.id === merge) : undefined;
+    return {
+      ...item,
+      roomId: target.id,
+      id: old?.id ?? item.id,
+      location: item.location || old?.location || "",
+      widthCm: item.widthCm ?? old?.widthCm ?? null,
+      depthCm: item.depthCm ?? old?.depthCm ?? null,
+    };
   }
   function patch(id: string, v: Partial<Candidate>) {
     setRows(rows.map((r) => (r.item.id === id ? { ...r, ...v } : r)));
   }
+  const selected = rows.filter((r) => r.checked);
+  const count = selected.length;
+  const canConfirm =
+    count > 0 &&
+    !!target.name.trim() &&
+    !!target.city.trim() &&
+    selected.every((r) => r.merge !== null);
   function save() {
-    const selected = rows.filter((r) => r.checked);
-    if (!selected.length || !target.name.trim() || !target.city.trim()) return;
+    if (!canConfirm) return;
     const ids = selected.map((r) => r.merge || r.item.id);
     if (new Set(ids).size !== ids.length) {
       setError("Two rows update the same item. Add one separately.");
       return;
     }
-    const items = selected.map(({ item, merge }) => {
-      const old = workspace.items.find((i) => i.id === merge);
-      return {
-        ...item,
-        roomId: target.id,
-        id: old?.id ?? item.id,
-        location: item.location || old?.location || "",
-        widthCm: item.widthCm ?? old?.widthCm ?? null,
-        depthCm: item.depthCm ?? old?.depthCm ?? null,
-      };
-    });
     done(
       { ...target, name: target.name.trim(), city: target.city.trim() },
-      items,
+      selected.map(reviewedItem),
     );
   }
-  const count = rows.filter((r) => r.checked).length;
   return (
     <>
       <button className="back" onClick={back}>
@@ -335,58 +350,96 @@ export default function Scan({
               {error}
             </p>
           )}
-          {rows.map(({ item, checked, box, merge }, i) => (
-            <div
-              className={"candidate" + (highlight === item.id ? " linked" : "")}
-              key={item.id}
-              onMouseEnter={() => setHighlight(item.id)}
-              onMouseLeave={() => setHighlight(undefined)}
-              onFocus={() => setHighlight(item.id)}
-              onBlur={() => setHighlight(undefined)}
-            >
-              <div className="line">
-                <input
-                  type="checkbox"
-                  aria-label={"Include " + item.label}
-                  checked={checked}
-                  onChange={() => patch(item.id, { checked: !checked })}
-                />
-                <button
-                  type="button"
-                  className="itemEdit"
-                  onClick={() => setEdit(item)}
-                >
-                  <Thumb kind={item.kind} />
-                  <span>
-                    {i + 1}. {item.label}
-                    <small>{kindNames[item.kind]}</small>
-                  </span>
-                  <PencilLine size={17} />
-                </button>
-              </div>
-              {rows
-                .slice(0, i)
-                .some(
-                  (r) => r.item.kind === item.kind && overlap(box, r.box) > 0.8,
-                ) && <small>Possible duplicate. Uncheck to exclude.</small>}
-              {!!matches(item).length && checked && (
-                <label>
-                  Same item?
-                  <select
-                    value={merge || ""}
-                    onChange={(e) => patch(item.id, { merge: e.target.value })}
+          {rows.some(({ item }) => item.source === "scan") && (
+            <small>
+              Check the suggested items. Tap one to add measurements, or leave
+              them blank.
+            </small>
+          )}
+          {rows.map((row, i) => {
+            const { item, checked, box, merge } = row;
+            const options = matches(item);
+            const matched = options.find((m) => m.id === merge);
+            const reviewed = reviewedItem(row);
+            return (
+              <div
+                className={
+                  "candidate" + (highlight === item.id ? " linked" : "")
+                }
+                key={item.id}
+                onMouseEnter={() => setHighlight(item.id)}
+                onMouseLeave={() => setHighlight(undefined)}
+                onFocus={() => setHighlight(item.id)}
+                onBlur={() => setHighlight(undefined)}
+              >
+                <div className="line">
+                  <input
+                    type="checkbox"
+                    aria-label={"Include " + item.label}
+                    checked={checked}
+                    onChange={() => patch(item.id, { checked: !checked })}
+                  />
+                  <button
+                    type="button"
+                    className="itemEdit"
+                    onClick={() => setEdit(item)}
                   >
-                    <option value="">Add separately</option>
-                    {matches(item).map((m) => (
-                      <option key={m.id} value={m.id}>
-                        Update {m.label} · {m.location || m.id.slice(-4)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-          ))}
+                    <Thumb kind={item.kind} />
+                    <span>
+                      {i + 1}. {item.label}
+                      <small>
+                        {[
+                          kindNames[item.kind],
+                          reviewed.location,
+                          matched && matchSuffix(matched, options),
+                          sizeText(reviewed),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </small>
+                    </span>
+                    <PencilLine size={17} />
+                  </button>
+                </div>
+                {rows
+                  .slice(0, i)
+                  .some(
+                    (r) =>
+                      r.item.kind === item.kind && overlap(box, r.box) > 0.8,
+                  ) && <small>Possible duplicate. Uncheck to exclude.</small>}
+                {(options.length > 0 || merge === null) && checked && (
+                  <label>
+                    Same item?
+                    <select
+                      value={merge === null ? "pending" : (merge ?? "")}
+                      onChange={(e) =>
+                        patch(item.id, { merge: e.target.value })
+                      }
+                    >
+                      {merge === null && (
+                        <option value="pending" disabled>
+                          Choose an action
+                        </option>
+                      )}
+                      <option value="">Add separately</option>
+                      {options.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          Update {m.label} ·{" "}
+                          {locationText(m, options) || m.id.slice(-4)}
+                        </option>
+                      ))}
+                    </select>
+                    {merge === null && (
+                      <small role="alert">
+                        The previous match changed. Choose how to save this
+                        item.
+                      </small>
+                    )}
+                  </label>
+                )}
+              </div>
+            );
+          })}
           <button
             className="outline"
             type="button"
@@ -404,10 +457,7 @@ export default function Scan({
             </button>
           )}
           {!!rows.length && (
-            <button
-              className="primary"
-              disabled={!count || !target.name.trim() || !target.city.trim()}
-            >
+            <button className="primary" disabled={!canConfirm}>
               <Check />
               Confirm inventory ({count})
             </button>
@@ -430,7 +480,10 @@ export default function Scan({
               if (!edit.label.trim()) return;
               const row = rows.find((r) => r.item.id === edit.id);
               if (row) {
-                const merge = matches(edit).find((i) => i.id === row.merge)?.id;
+                const merge =
+                  row.merge && !matches(edit).some((i) => i.id === row.merge)
+                    ? null
+                    : row.merge;
                 patch(edit.id, { item: edit, merge });
               } else setRows([...rows, { item: edit, checked: true }]);
               setEdit(undefined);

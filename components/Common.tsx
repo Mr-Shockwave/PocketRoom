@@ -1,4 +1,4 @@
-import { useRef, useEffect, ReactNode } from "react";
+import { useRef, useEffect, useId, ReactNode } from "react";
 import { X, Package, Check } from "lucide-react";
 import { Item, Kind, kinds, kindNames, Size } from "@/lib/domain";
 export function Modal({
@@ -52,39 +52,49 @@ export function Dimensions({
   value,
   onChange,
   prefix = "Desk",
+  hint,
 }: {
   value: Size;
   onChange: (s: Size) => void;
   prefix?: string;
+  hint?: string;
 }) {
+  const hintId = useId();
   return (
-    <div className="duo">
-      {(["widthCm", "depthCm"] as const).map((k, i) => (
-        <label key={k}>
-          {prefix} {i ? "depth" : "width"}
-          <span className="unit">
-            <input
-              type="number"
-              inputMode="decimal"
-              placeholder="Unknown"
-              min={0.1}
-              max={2000}
-              step={0.1}
-              value={value[k] ?? ""}
-              onChange={(e) =>
-                onChange({
-                  ...value,
-                  [k]: e.target.value === "" ? null : Number(e.target.value),
-                })
-              }
-            />
-            <span>cm</span>
-          </span>
-        </label>
-      ))}
-    </div>
+    <>
+      <div className="duo">
+        {(["widthCm", "depthCm"] as const).map((k, i) => (
+          <label key={k}>
+            {prefix} {i ? "depth" : "width"}
+            <span className="unit">
+              <input
+                type="number"
+                inputMode="decimal"
+                aria-describedby={hint ? hintId : undefined}
+                placeholder="Unknown"
+                min={0.1}
+                max={2000}
+                step={0.1}
+                value={value[k] ?? ""}
+                onChange={(e) =>
+                  onChange({
+                    ...value,
+                    [k]: e.target.value === "" ? null : Number(e.target.value),
+                  })
+                }
+              />
+              <span>cm</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {hint && <small id={hintId}>{hint}</small>}
+    </>
   );
 }
+export const deskHint =
+  "Measure width from left to right and depth from front to back. Include overhangs. Leave unknowns blank.";
+
 export function ItemFields({
   item,
   set,
@@ -129,6 +139,7 @@ export function ItemFields({
       <Dimensions
         value={item}
         prefix="Item"
+        hint={item.kind === "desk" ? deskHint : undefined}
         onChange={(s) => set({ ...item, ...s })}
       />
     </>

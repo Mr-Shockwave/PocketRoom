@@ -2,7 +2,7 @@
 
 **Decision for 20 December 2026** · Give a mover a useful answer after one confirmed scan. Can I use my desk, rely on a built-in one, or do I need one more measurement? The strongest demonstration is two Beppu plans that both work and require different things from Seoul.
 
-[Start with the two-person schedule](two-person-plan.md) if the 09:30 JST submission is still the target. These are proposals for AI Digital Room and Copy & Paste Your Home. They preserve the three tabs, the current illustrations and the scope in the [handoff](../../CODEX-HANDOFF.md). No implementation or paid experiment accompanies this plan.
+**Current handoff** · Person A implemented priorities 1–4, including the read-only comparison of two saved plans. Person B owns [independent review and testing](person-b-review.md). See the [verification results](../VERIFICATION.md). The [original schedule](two-person-plan.md) and owner estimates below describe the earlier proposal. Priorities 5–8 remain proposals for AI Digital Room and Copy & Paste Your Home.
 
 ## Choose the work
 
