@@ -76,7 +76,7 @@ export default function App() {
   const [db, setDb] = useState<Workspace>(empty),
     [loaded, setLoaded] = useState(false),
     [path, setPath] = useState("/room"),
-    [local, setLocal] = useState(true);
+    [storageError, setStorageError] = useState<string>();
   const [plan, setPlan] = useState<Plan>(),
     [modal, show] = useState(""),
     [edit, setEdit] = useState<Item>(),
@@ -84,6 +84,9 @@ export default function App() {
     [query, setQuery] = useState(""),
     [notice, tell] = useState("");
   const dbRef = useRef(db),
+    // Undefined blocks persistence. Only a successful read of an absent
+    // record enables the first write (null). An empty saved room has a revision.
+    predecessor = useRef<number | null | undefined>(undefined),
     queue = useRef(Promise.resolve()),
     timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const room = activeRoom(db),
@@ -104,18 +107,23 @@ export default function App() {
   }
   useEffect(() => {
     let valid = true;
-    readWorkspace()
-      .catch(() => {
-        setLocal(false);
-        return init;
-      })
-      .then((work) => {
+    async function load() {
+      let work: Workspace | undefined;
+      try {
+        work = await readWorkspace();
         if (!valid) return;
-        const start = work === empty ? init : work;
-        dbRef.current = start;
-        setDb(start);
-        restore(start, pathNow());
-      });
+        predecessor.current = work?.revision ?? null;
+      } catch {
+        if (!valid) return;
+        predecessor.current = undefined;
+        setStorageError("Saved rooms could not be read.");
+      }
+      const start = work ?? init;
+      dbRef.current = start;
+      setDb(start);
+      restore(start, pathNow());
+    }
+    void load();
     const pop = () => {
       show("");
       setEdit(undefined);
@@ -148,15 +156,25 @@ export default function App() {
     dbRef.current = next;
     tell("");
     setDb(next);
-    queue.current = queue.current
-      .then(() => saveWorkspace(next))
-      .then(() => {
-        if (msg) notify(msg);
-      })
-      .catch(() => {
-        setLocal(false);
-        notify("Session only · Device storage unavailable");
-      });
+    if (predecessor.current === undefined) return queue.current;
+    queue.current = queue.current.then(async () => {
+      // A previous operation in this queue may have failed since enqueue.
+      if (predecessor.current === undefined) return;
+      try {
+        if (!(await saveWorkspace(next, predecessor.current))) {
+          predecessor.current = undefined;
+          setStorageError("Saved rooms changed in another tab.");
+          notify("Session only · Another tab saved changes");
+          return;
+        }
+        predecessor.current = next.revision;
+        if (msg && next === dbRef.current) notify(msg);
+      } catch {
+        predecessor.current = undefined;
+        setStorageError("This browser could not save your changes.");
+        notify("Session only · Changes were not saved");
+      }
+    });
     return queue.current;
   }
   function go(url: string) {
@@ -261,9 +279,10 @@ export default function App() {
         </div>
       </header>
       <main>
-        {!local && (
+        {storageError && (
           <p role="alert" className="warning">
-            Session only · Changes will be lost on refresh.
+            Session only · {storageError} Keep this tab open and check saved
+            rooms in a new tab. Reloading will discard unsaved changes.
           </p>
         )}
         {path.startsWith("/room/scan") ? (
@@ -299,6 +318,7 @@ export default function App() {
         ) : isReview && plan && planSchema.safeParse(plan).success ? (
           <Preview
             key={path}
+            sessionOnly={!!storageError}
             p={plan}
             change={setPlan}
             back={() => go("/copy")}
@@ -572,7 +592,9 @@ export default function App() {
           <div className="stack">
             <small className="center">
               <LockKeyhole size={16} />
-              Inventory and plans stay in this browser.
+              {storageError
+                ? "Session only · Changes stay in this tab until reload."
+                : "Inventory and plans stay in this browser."}
             </small>
             {room && (
               <button
@@ -631,7 +653,9 @@ export default function App() {
               onClick={() => {
                 if (
                   confirm(
-                    "Permanently clear every room and saved plan in this browser?",
+                    storageError
+                      ? "Clear this tab’s temporary rooms and plans? Stored data will stay unchanged."
+                      : "Permanently clear every room and saved plan in this browser?",
                   )
                 ) {
                   persist(empty);
@@ -641,7 +665,7 @@ export default function App() {
               }}
             >
               <Trash2 />
-              Clear local data
+              {storageError ? "Clear this session" : "Clear local data"}
             </button>
           </div>
         </Modal>

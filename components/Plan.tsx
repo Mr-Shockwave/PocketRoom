@@ -511,6 +511,7 @@ function EditNeed({
 }
 export function Preview({
   p,
+  sessionOnly,
   change,
   back,
   save,
@@ -520,6 +521,7 @@ export function Preview({
   change: (v: Plan) => void;
   back: () => void;
   save: (v: Saved) => void;
+  sessionOnly: boolean;
   another: () => void;
 }) {
   const { covered, results } = evaluateSetup(p);
@@ -647,7 +649,9 @@ export function Preview({
               {covered < results.length
                 ? "This plan still has open needs. "
                 : ""}
-              Saved privately in this browser.
+              {sessionOnly
+                ? "Session only · This copy will be lost on reload."
+                : "This copy will be stored in this browser if saving succeeds."}
             </small>
             <button className="primary" disabled={!name.trim()}>
               Save plan

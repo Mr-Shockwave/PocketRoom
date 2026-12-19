@@ -49,33 +49,45 @@ export default function Scan({
     [edit, setEdit] = useState<Item>();
   const [highlight, setHighlight] = useState<string>();
   const active = useRef<AbortController | null>(null),
+    currentUrl = useRef<string | null>(null),
     gen = useRef(0),
     file = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null);
   useEffect(
     () => () => {
-      if (photo) URL.revokeObjectURL(photo.url);
       gen.current++;
       active.current?.abort();
+      if (currentUrl.current) URL.revokeObjectURL(currentUrl.current);
     },
-    [photo],
+    [],
   );
   function cancel() {
     gen.current++;
     active.current?.abort();
+    active.current = null;
     setBusy("");
   }
-  async function choose(f?: File) {
-    if (!f) return;
+  function discardPhoto() {
     cancel();
-    const seq = gen.current;
+    if (currentUrl.current) URL.revokeObjectURL(currentUrl.current);
+    currentUrl.current = null;
+    setPhoto(undefined);
+    setRows([]);
+    setHighlight(undefined);
     setError("");
+  }
+  async function choose(f?: File) {
+    // Cancelling the picker keeps the current choice. A real retake invalidates
+    // the old photo before decoding so failure cannot leave it ready to send.
+    if (!f) return;
+    discardPhoto();
+    const seq = gen.current;
     setBusy("Preparing photo…");
     try {
       const blob = await resize(f);
       if (seq === gen.current) {
-        setPhoto({ blob, url: URL.createObjectURL(blob) });
-        setRows([]);
+        currentUrl.current = URL.createObjectURL(blob);
+        setPhoto({ blob, url: currentUrl.current });
       }
     } catch (e) {
       if (seq === gen.current) setError((e as Error).message);
@@ -84,7 +96,7 @@ export default function Scan({
     }
   }
   async function scan() {
-    if (!photo) return;
+    if (!photo || photo.url !== currentUrl.current) return;
     cancel();
     const seq = gen.current;
     const controller = new AbortController();
@@ -132,6 +144,7 @@ export default function Scan({
     } finally {
       clearTimeout(slow);
       clearTimeout(timer);
+      if (active.current === controller) active.current = null;
       if (seq === gen.current) setBusy("");
     }
   }
@@ -277,9 +290,7 @@ export default function Scan({
               className="back"
               onClick={() => {
                 if (confirm("Discard this review and start over?")) {
-                  setRows([]);
-                  setPhoto(undefined);
-                  setError("");
+                  discardPhoto();
                 }
               }}
             >

@@ -269,3 +269,47 @@ test("compare saved desks after changing the source and reload on a narrow phone
   await button(page, "Preview my new room").click();
   await expect(page.getByText("Desk is 45 cm too wide.")).toBeVisible();
 });
+
+test("seven desk openings, keyboard access and the reachable Apply button", async ({
+  page,
+}) => {
+  await page.goto("/copy");
+  await button(page, "Preview my new room").click();
+  for (const [width, depth, message] of [
+    ["90", "65", "Desk is 30 cm too wide."],
+    ["125", "50", "Desk is 10 cm too deep."],
+    ["90", "50", "Desk is 30 cm too wide and 10 cm too deep."],
+    ["120", "65", "Exact fit. No spare clearance."],
+    ["90", "", "Desk is 30 cm too wide."],
+    ["125", "", "Confirm available depth."],
+    ["125", "65", "Within the entered dimensions."],
+  ]) {
+    const desk = page.getByRole("button", { name: /^Desk, / });
+    await desk.press("Enter");
+    await expect(button(page, "Close")).toBeFocused();
+    await page.getByLabel("Available width").fill(width);
+    await page.getByLabel("Available depth").fill(depth);
+    await page.keyboard.press("Tab");
+    const apply = button(page, "Apply changes");
+    await expect(apply).toBeFocused();
+    await expect(apply).toBeInViewport();
+    await apply.press("Enter");
+    await expect(page.getByText(message, { exact: true })).toBeVisible();
+  }
+  await button(page, "Desk, From home").click();
+  await button(page, "Must bring this item").click();
+  await button(page, "Provided in Beppu").click();
+  await button(page, "Apply changes").click();
+  await expect(button(page, "Desk, Conflict")).toBeVisible();
+  await button(page, "Undo").click();
+  await button(page, "Desk, From home").click();
+  await page.getByLabel("Desk width").fill("180");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(button(page, "Desk, From home")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

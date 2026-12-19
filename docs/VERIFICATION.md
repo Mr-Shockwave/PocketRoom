@@ -1,6 +1,22 @@
 # MVP 1 verification · 20 December 2026
 
-## Automated results
+## Isolated storage and photo repairs
+
+The isolated repair copy started from the tracked files at `337240e78c8e58015731df19351e4e2c9c3a7662`. The earlier MVP results below are historical.
+
+The locked offline install, Chromium installation check, typecheck, lint, 37 unit tests and production build passed. All 38 production Chromium tests passed with the existing Playwright configuration, which defaults to 390 × 844. This includes all 17 previous workflows and these 21 additions.
+
+| Coverage | Result |
+| --- | --- |
+| [Storage failures and competing tabs](../e2e/persistence.spec.ts) | 12 passed. A failed first read used to replace Survivor. Competing edits used to drop Keep me. The tests now verify the stored records, temporary edits, transaction aborts, quota failures, queued writes, fresh use, racing tabs and stale resets and clears. |
+| [Photo replacement](../e2e/retakes.spec.ts) | 8 passed. After a corrupt, unsupported or oversized replacement, the old build could send the previous JPEG on an explicit scan. Local intercepts now see zero requests in those cases. The suite also checks a cancelled picker, a delayed decode, URL cleanup and late responses after cancellation, navigation and replacement. |
+| [Desk rehearsal](../e2e/decisions.spec.ts) | 1 added workflow passed. It covers seven openings, focus, keyboard access to Apply, a pin conflict, undo and Escape. |
+
+There is no IndexedDB migration. The version 1 workspace revision advances even on clear. A read/write transaction compares the prior revision or absence before writing. A failed read, failed write or conflict leaves this tab in session-only mode and stops queued writes. Keep that tab open while you check the saved workspace in a fresh tab. A reload discards temporary changes. Older open clients cannot enforce these safeguards.
+
+An additional 15 workflows passed at both 360 × 760 with touch emulation and 1280 × 850 on desktop Chromium. These included the six previous regressions, seven-opening rehearsal, read and quota failures, competing tabs, retakes and end-to-end saves. No provider credentials, live scans, physical devices or personal records were used for these repairs. The original MVP's live recognition result below is separate. Device trials and validated backup and restore remain open.
+
+## Earlier MVP automated results
 
 The Windows verification used Node 24.24.0, npm 10.9.4 and Playwright's headless Chromium. Dependencies were installed with `npm ci`. Playwright ran the production build on 127.0.0.1:3030 with the OpenAI key disabled. The SDK tests used a mock transport.
 
