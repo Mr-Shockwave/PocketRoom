@@ -1,0 +1,449 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  Camera,
+  ImagePlus,
+  PencilLine,
+  Plus,
+  Check,
+  ChevronLeft,
+  ScanLine,
+  TriangleAlert,
+} from "lucide-react";
+import { Workspace, Room, Item, uid, blank, kindNames } from "@/lib/domain";
+import { Box, Detection, resize, overlap } from "@/lib/scan";
+import { ItemFields, Thumb, Modal } from "./Common";
+type Candidate = { item: Item; box?: Box; checked: boolean; merge?: string };
+export default function Scan({
+  workspace,
+  room,
+  back,
+  done,
+  useExample,
+}: {
+  workspace: Workspace;
+  room?: Room;
+  back: () => void;
+  useExample: () => void;
+  done: (r: Room, items: Item[]) => void;
+}) {
+  const [target, setTarget] = useState<Room>(
+    () => room ?? { id: uid(), city: "", name: "My room" },
+  );
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string }>(),
+    [busy, setBusy] = useState(""),
+    [error, setError] = useState(""),
+    [rows, setRows] = useState<Candidate[]>([]),
+    [edit, setEdit] = useState<Item>();
+  const [highlight, setHighlight] = useState<string>();
+  const active = useRef<AbortController | null>(null),
+    gen = useRef(0),
+    file = useRef<HTMLInputElement>(null),
+    camera = useRef<HTMLInputElement>(null);
+  useEffect(
+    () => () => {
+      if (photo) URL.revokeObjectURL(photo.url);
+      gen.current++;
+      active.current?.abort();
+    },
+    [photo],
+  );
+  function cancel() {
+    gen.current++;
+    active.current?.abort();
+    setBusy("");
+  }
+  async function choose(f?: File) {
+    if (!f) return;
+    cancel();
+    const seq = gen.current;
+    setError("");
+    setBusy("Preparing photo…");
+    try {
+      const blob = await resize(f);
+      if (seq === gen.current) {
+        setPhoto({ blob, url: URL.createObjectURL(blob) });
+        setRows([]);
+      }
+    } catch (e) {
+      if (seq === gen.current) setError((e as Error).message);
+    } finally {
+      if (seq === gen.current) setBusy("");
+    }
+  }
+  async function scan() {
+    if (!photo) return;
+    cancel();
+    const seq = gen.current;
+    const controller = new AbortController();
+    active.current = controller;
+    const slow = setTimeout(() => {
+      if (seq === gen.current) setBusy("Still scanning…");
+    }, 8000);
+    const timer = setTimeout(() => controller.abort(), 25000);
+    setBusy("Identifying furniture…");
+    setError("");
+    try {
+      const form = new FormData();
+      form.set("image", photo.blob, "room.jpg");
+      const res = await fetch("/api/scan", {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+      const data = await res.json();
+      if (seq !== gen.current) return;
+      if (!res.ok) throw Error(data.error || "Please retry.");
+      if (!data.items?.length)
+        throw Error(
+          "No clear items found. Try a closer view or add items manually.",
+        );
+      setRows(
+        data.items.map((d: Detection) => ({
+          item: {
+            ...blank(d.kind),
+            source: "scan",
+            label: d.label,
+            roomId: target.id,
+          },
+          box: d.box,
+          checked: true,
+        })),
+      );
+    } catch (e) {
+      if (seq === gen.current)
+        setError(
+          controller.signal.aborted
+            ? "Scan timed out. Retry or add items manually."
+            : (e as Error).message,
+        );
+    } finally {
+      clearTimeout(slow);
+      clearTimeout(timer);
+      if (seq === gen.current) setBusy("");
+    }
+  }
+  function matches(i: Item) {
+    return workspace.items.filter(
+      (x) =>
+        x.roomId === target.id &&
+        x.kind === i.kind &&
+        x.label.trim().toLowerCase() === i.label.trim().toLowerCase(),
+    );
+  }
+  function patch(id: string, v: Partial<Candidate>) {
+    setRows(rows.map((r) => (r.item.id === id ? { ...r, ...v } : r)));
+  }
+  function save() {
+    const selected = rows.filter((r) => r.checked);
+    if (!selected.length || !target.name.trim() || !target.city.trim()) return;
+    const ids = selected.map((r) => r.merge || r.item.id);
+    if (new Set(ids).size !== ids.length) {
+      setError("Two rows update the same item. Add one separately.");
+      return;
+    }
+    const items = selected.map(({ item, merge }) => {
+      const old = workspace.items.find((i) => i.id === merge);
+      return {
+        ...item,
+        roomId: target.id,
+        id: old?.id ?? item.id,
+        location: item.location || old?.location || "",
+        widthCm: item.widthCm ?? old?.widthCm ?? null,
+        depthCm: item.depthCm ?? old?.depthCm ?? null,
+      };
+    });
+    done(
+      { ...target, name: target.name.trim(), city: target.city.trim() },
+      items,
+    );
+  }
+  const count = rows.filter((r) => r.checked).length;
+  return (
+    <>
+      <button className="back" onClick={back}>
+        <ChevronLeft />
+        My room
+      </button>
+      <h1>
+        {rows.length ? "Review items" : room ? "Add to my room" : "New room"}
+      </h1>
+      <div className="columns scan">
+        <div>
+          <div className={"capture " + (photo ? "hasPhoto" : "")}>
+            {photo ? (
+              <>
+                <img src={photo.url} alt="Selected room" />
+                {rows.map(
+                  ({ box, item }, i) =>
+                    box && (
+                      <button
+                        key={item.id}
+                        aria-label={"Review " + item.label}
+                        onClick={() => setEdit(item)}
+                        className={
+                          "marker" + (highlight === item.id ? " linked" : "")
+                        }
+                        onFocus={() => setHighlight(item.id)}
+                        onMouseEnter={() => setHighlight(item.id)}
+                        onBlur={() => setHighlight(undefined)}
+                        onMouseLeave={() => setHighlight(undefined)}
+                        style={{
+                          left:
+                            "clamp(22px, " +
+                            (box.x + box.w / 2) * 100 +
+                            "%, 100% - 22px)",
+                          top:
+                            "clamp(22px, " +
+                            (box.y + box.h / 2) * 100 +
+                            "%, 100% - 22px)",
+                        }}
+                      >
+                        {i + 1}
+                      </button>
+                    ),
+                )}
+              </>
+            ) : (
+              <>
+                <ScanLine size={50} />
+                <h2>Photograph your space</h2>
+                <p>
+                  Keep the whole item in view. Avoid personal documents and
+                  faces.
+                </p>
+              </>
+            )}
+          </div>
+          {!rows.length && (
+            <>
+              <div className="duo">
+                <button
+                  className="outline"
+                  onClick={() => camera.current?.click()}
+                >
+                  <Camera />
+                  Camera
+                </button>
+                <button
+                  className="outline"
+                  onClick={() => file.current?.click()}
+                >
+                  <ImagePlus />
+                  {photo ? "Retake" : "Upload photo"}
+                </button>
+              </div>
+              <input
+                hidden
+                ref={camera}
+                aria-label="Take photo"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={(e) => {
+                  choose(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+              <input
+                hidden
+                ref={file}
+                aria-label="Image file"
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  choose(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </>
+          )}
+          {photo && rows.length > 0 && (
+            <button
+              className="back"
+              onClick={() => {
+                if (confirm("Discard this review and start over?")) {
+                  setRows([]);
+                  setPhoto(undefined);
+                  setError("");
+                }
+              }}
+            >
+              Retake photo
+            </button>
+          )}
+        </div>
+        <form
+          className="panel stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <h2>{room ? room.name : "Room details"}</h2>
+          {!room && (
+            <div className="duo">
+              <label>
+                Room name
+                <input
+                  required
+                  maxLength={80}
+                  value={target.name}
+                  onChange={(e) =>
+                    setTarget({ ...target, name: e.target.value })
+                  }
+                />
+              </label>
+              <label>
+                Current city
+                <input
+                  required
+                  placeholder="e.g. Seoul"
+                  maxLength={80}
+                  value={target.city}
+                  onChange={(e) =>
+                    setTarget({ ...target, city: e.target.value })
+                  }
+                />
+              </label>
+            </div>
+          )}
+          {busy ? (
+            <button className="outline" type="button" onClick={cancel}>
+              {busy} Cancel
+            </button>
+          ) : (
+            !rows.length && (
+              <>
+                <p>
+                  Scan sends your photo to OpenAI. PocketRoom keeps only
+                  confirmed item details in this browser.
+                </p>
+                <button
+                  className="primary"
+                  type="button"
+                  onClick={() => (photo ? scan() : file.current?.click())}
+                >
+                  <ScanLine />
+                  {photo ? "Scan photo" : "Choose a photo"}
+                </button>
+              </>
+            )
+          )}
+          {error && (
+            <p className="warning" role="alert">
+              <TriangleAlert size={18} />
+              {error}
+            </p>
+          )}
+          {rows.map(({ item, checked, box, merge }, i) => (
+            <div
+              className={"candidate" + (highlight === item.id ? " linked" : "")}
+              key={item.id}
+              onMouseEnter={() => setHighlight(item.id)}
+              onMouseLeave={() => setHighlight(undefined)}
+              onFocus={() => setHighlight(item.id)}
+              onBlur={() => setHighlight(undefined)}
+            >
+              <div className="line">
+                <input
+                  type="checkbox"
+                  aria-label={"Include " + item.label}
+                  checked={checked}
+                  onChange={() => patch(item.id, { checked: !checked })}
+                />
+                <button
+                  type="button"
+                  className="itemEdit"
+                  onClick={() => setEdit(item)}
+                >
+                  <Thumb kind={item.kind} />
+                  <span>
+                    {i + 1}. {item.label}
+                    <small>{kindNames[item.kind]}</small>
+                  </span>
+                  <PencilLine size={17} />
+                </button>
+              </div>
+              {rows
+                .slice(0, i)
+                .some(
+                  (r) => r.item.kind === item.kind && overlap(box, r.box) > 0.8,
+                ) && <small>Possible duplicate. Uncheck to exclude.</small>}
+              {!!matches(item).length && checked && (
+                <label>
+                  Same item?
+                  <select
+                    value={merge || ""}
+                    onChange={(e) => patch(item.id, { merge: e.target.value })}
+                  >
+                    <option value="">Add separately</option>
+                    {matches(item).map((m) => (
+                      <option key={m.id} value={m.id}>
+                        Update {m.label} · {m.location || m.id.slice(-4)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          ))}
+          <button
+            className="outline"
+            type="button"
+            onClick={() => {
+              cancel();
+              setEdit(blank());
+            }}
+          >
+            <Plus />
+            {rows.length ? "Add missed item" : "Add manually"}
+          </button>
+          {!room && !rows.length && (
+            <button type="button" className="plain center" onClick={useExample}>
+              Open example room
+            </button>
+          )}
+          {!!rows.length && (
+            <button
+              className="primary"
+              disabled={!count || !target.name.trim() || !target.city.trim()}
+            >
+              <Check />
+              Confirm inventory ({count})
+            </button>
+          )}
+        </form>
+      </div>
+      {edit && (
+        <Modal
+          title={
+            rows.some((r) => r.item.id === edit.id)
+              ? "Review item"
+              : "Add an item"
+          }
+          close={() => setEdit(undefined)}
+        >
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!edit.label.trim()) return;
+              const row = rows.find((r) => r.item.id === edit.id);
+              if (row) {
+                const merge = matches(edit).find((i) => i.id === row.merge)?.id;
+                patch(edit.id, { item: edit, merge });
+              } else setRows([...rows, { item: edit, checked: true }]);
+              setEdit(undefined);
+              setError("");
+            }}
+          >
+            <ItemFields item={edit} set={setEdit} />
+            <button className="primary" disabled={!edit.label.trim()}>
+              Done
+            </button>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}

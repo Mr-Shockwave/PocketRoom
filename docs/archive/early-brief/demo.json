@@ -1,0 +1,24 @@
+{
+  "exampleOnly": true,
+  "demoNow": "2026-12-19T18:00:00+09:00",
+  "ownerAlias": "Mina",
+  "origin": "Seoul",
+  "destination": "Beppu",
+  "currency": "JPY",
+  "budgetYen": 6000,
+  "maxDeskWidthCm": 90,
+  "provided": [],
+  "deadline": "2026-12-27T21:00:00+09:00",
+  "pickupArea": "Campus meeting point (demo)",
+  "items": [
+    {"category":"lamp","label":"Desk lamp","mustBring":true,"bringYen":0,"estimateYen":900},
+    {"category":"desk","label":"Desk","widthCm":120,"mustBring":false,"bringYen":18000,"estimateYen":2500},
+    {"category":"chair","label":"Chair","mustBring":false,"bringYen":4000,"estimateYen":1000}
+  ],
+  "seedOffers": [
+    {"category":"desk","label":"Oak desk","priceYen":0,"feeYen":0,"condition":"used","widthCm":110,"pickupAt":"2026-12-27T11:00:00+09:00","sample":true},
+    {"category":"desk","label":"Writing desk","priceYen":1500,"feeYen":0,"condition":"used","widthCm":85,"pickupAt":"2026-12-29T14:00:00+09:00","sample":true},
+    {"category":"chair","label":"Chair","priceYen":1000,"feeYen":0,"condition":"good","pickupAt":"2026-12-27T16:00:00+09:00","sample":true}
+  ],
+  "guestFormPrefillOnly": {"category":"desk","label":"Folding table","priceYen":2500,"feeYen":0,"condition":"good","widthCm":80,"pickupAt":"2026-12-27T14:00:00+09:00"}
+}

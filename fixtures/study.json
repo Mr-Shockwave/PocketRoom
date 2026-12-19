@@ -1,0 +1,17 @@
+{
+  "schemaVersion":1,
+  "id":"example-beppu",
+  "sourceRevision":1,
+  "room":{"id":"seoul","city":"Seoul","name":"Study corner"},
+  "items":[
+    {"id":"d","roomId":"seoul","label":"Birch desk","kind":"desk","location":"By window","source":"example","widthCm":120,"depthCm":60},
+    {"id":"c","roomId":"seoul","label":"Green chair","kind":"chair","location":"By window","source":"example","widthCm":null,"depthCm":null},
+    {"id":"l","roomId":"seoul","label":"Orange lamp","kind":"lamp","location":"On desk","source":"example","widthCm":null,"depthCm":null}
+  ],
+  "slots":[
+    {"need":"surface","itemId":"d","pinned":false},
+    {"need":"seat","itemId":"c","pinned":false},
+    {"need":"light","itemId":"l","pinned":true}
+  ],
+  "inputs":{"city":"Beppu","deskSpace":{"widthCm":90,"depthCm":65},"provided":["seat"]}
+}

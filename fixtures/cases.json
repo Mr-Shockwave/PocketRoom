@@ -1,0 +1,19 @@
+{
+  "how":"Clone study.json for each case. Apply each patch key as an existing dot-separated property path. Array indices are zero-based. Replace leaf values including null and arrays. Expect statuses in slot order, number covered, and first-slot reason. Check optional deltas in cm.",
+  "cases":[
+    {"name":"baseline","patch":{},"statuses":["missing","provided","own"],"covered":2,"reason":"TOO_LARGE","overWidthCm":30},
+    {"name":"bigger room","patch":{"inputs.deskSpace.widthCm":125},"statuses":["own","provided","own"],"covered":3,"reason":"WITHIN_INPUTS"},
+    {"name":"built-in substitute","patch":{"inputs.provided":["surface","seat"]},"statuses":["provided","provided","own"],"covered":3,"reason":"ALREADY_THERE"},
+    {"name":"depth fails","patch":{"inputs.deskSpace.widthCm":130,"inputs.deskSpace.depthCm":50},"statuses":["missing","provided","own"],"covered":2,"reason":"TOO_LARGE","overDepthCm":10},
+    {"name":"equal footprint","patch":{"inputs.deskSpace.widthCm":120,"inputs.deskSpace.depthCm":60},"statuses":["own","provided","own"],"covered":3,"reason":"WITHIN_INPUTS"},
+    {"name":"unknown opening","patch":{"inputs.deskSpace.widthCm":null},"statuses":["verify","provided","own"],"covered":2,"reason":"MEASURE"},
+    {"name":"unknown item depth","patch":{"inputs.deskSpace.widthCm":130,"items.0.depthCm":null},"statuses":["verify","provided","own"],"covered":2,"reason":"MEASURE"},
+    {"name":"known obstruction first","patch":{"inputs.deskSpace.depthCm":null},"statuses":["missing","provided","own"],"covered":2,"reason":"TOO_LARGE","overWidthCm":30},
+    {"name":"pin cannot override fit","patch":{"slots.0.pinned":true},"statuses":["conflict","provided","own"],"covered":2,"reason":"PIN_TOO_LARGE"},
+    {"name":"pin versus provided","patch":{"inputs.provided":["surface","seat"],"slots.0.pinned":true},"statuses":["conflict","provided","own"],"covered":2,"reason":"PIN_VS_PROVIDED"},
+    {"name":"dorm with favorite lamp","patch":{"inputs.provided":["surface","seat","light"]},"statuses":["provided","provided","conflict"],"covered":2,"reason":"ALREADY_THERE"},
+    {"name":"dorm after resolution","patch":{"inputs.provided":["surface","seat","light"],"slots.2.pinned":false},"statuses":["provided","provided","provided"],"covered":3,"reason":"ALREADY_THERE"},
+    {"name":"no source desk","patch":{"slots.0.itemId":null},"statuses":["missing","provided","own"],"covered":2,"reason":"NO_SOURCE"},
+    {"name":"unfurnished room","patch":{"inputs.provided":[],"inputs.deskSpace.widthCm":125},"statuses":["own","own","own"],"covered":3,"reason":"WITHIN_INPUTS"}
+  ]
+}
